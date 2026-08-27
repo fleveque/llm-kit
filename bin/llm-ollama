@@ -2,8 +2,8 @@
 # Build an Ollama model that carries the current project's system prompt.
 #
 #   llm-ollama list                # variants and per-profile settings
-#   llm-ollama 27b                 # -> <project>-27b   (laptop profile)
-#   llm-ollama 27b pc              # -> <project>-27b   (desktop profile)
+#   llm-ollama 27b                 # -> <project>-27b   (small profile)
+#   llm-ollama 27b large           # -> bigger context, for a 64 GB machine
 #   llm-ollama all                 # every variant
 #
 # The model is named after the repo you are standing in, so running this in
@@ -24,29 +24,34 @@ set -euo pipefail
 KIT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 source "$KIT/prompt.sh"
 
-# variant | ollama base tag        | ctx(laptop) | gpu(laptop) | ctx(pc) | gpu(pc)
+# variant | ollama base tag           | ctx(small) | ctx(large)
+#
+# No num_gpu column. It used to carry hand-picked layer counts "sized for
+# 16 GB VRAM" on a machine nobody had measured — numbers that are wrong on
+# any other card and silently so. Ollama sizes the offload itself when the
+# parameter is absent, which is right everywhere. Set NUM_GPU=<n> to pin it.
 VARIANTS="
-27b|qwen3.6:27b|32768|0|65536|30
-moe|qwen3.6:35b|16384|0|65536|20
-coder|qwen3-coder-next:q4_K_M|32768|0|32768|30
-9b|qwen3.5:9b|32768|0|65536|99
-coder-small|qwen2.5-coder:14b|32768|0|32768|40
+27b|qwen3.6:27b|32768|65536
+moe|qwen3.6:35b|16384|65536
+coder|qwen3-coder-next:q4_K_M|32768|32768
+9b|qwen3.5:9b|32768|65536
+coder-small|qwen2.5-coder:14b|32768|32768
 "
 
 list_variants() {
   echo "Variants:"
-  echo "$VARIANTS" | while IFS='|' read -r v base cl gl cp gp; do
+  echo "$VARIANTS" | while IFS='|' read -r v base cs cl; do
     [[ -z "$v" ]] && continue
-    printf '  %-12s %-26s laptop: ctx %-6s gpu %-3s   pc: ctx %-6s gpu %s\n' \
-      "$v" "$base" "$cl" "$gl" "$cp" "$gp"
+    printf '  %-12s %-26s ctx: %s (small) / %s (large)\n' "$v" "$base" "$cs" "$cl"
   done
   cat <<'TXT'
 
-Profiles: laptop (default) · pc
-  laptop — shared-RAM iGPU. num_gpu 0 on purpose: Ollama runs on CPU here.
-           For GPU on such a machine use llama.cpp (llm-chat / llm-serve),
-           whose Vulkan backend drives the integrated GPU.
-  pc     — discrete VRAM.
+Profiles set the context window only:
+  small (default) — ~32 GB of RAM
+  large           — 64 GB or more
+
+Offload is left to Ollama, which sizes it to whatever GPU it finds. Pin it
+with NUM_GPU=<layers> if you have a reason to.
 
 Pull the base first if you don't have it:  ollama pull <base tag>
 TXT
@@ -57,12 +62,12 @@ build_one() {
   line="$(echo "$VARIANTS" | grep "^${variant}|" || true)"
   [[ -n "$line" ]] || { echo "Unknown variant '$variant'." >&2; list_variants >&2; exit 1; }
 
-  IFS='|' read -r _ base ctx_l gpu_l ctx_p gpu_p <<<"$line"
-  if [[ "$profile" == "pc" ]]; then
-    ctx="$ctx_p"; gpu="$gpu_p"
-  else
-    ctx="$ctx_l"; gpu="$gpu_l"
-  fi
+  IFS='|' read -r _ base ctx_small ctx_large <<<"$line"
+  case "$profile" in
+    large|pc)       ctx="$ctx_large"; profile="large" ;;
+    small|laptop)   ctx="$ctx_small"; profile="small" ;;
+    *) echo "Unknown profile '$profile' (small|large)." >&2; exit 1 ;;
+  esac
 
   root="$(project_root)"
   name="$(basename "$root")-${variant}"
@@ -81,10 +86,10 @@ build_one() {
     echo "PARAMETER temperature 0.3"
     echo "PARAMETER top_p 0.9"
     echo "PARAMETER num_ctx $ctx"
-    echo "PARAMETER num_gpu $gpu"
+    [[ -n "${NUM_GPU:-}" ]] && echo "PARAMETER num_gpu $NUM_GPU"
   } > "$out"
 
-  echo ">> ${name}  <-  ${base}   (${profile}: ctx ${ctx}, gpu ${gpu})"
+  echo ">> ${name}  <-  ${base}   (${profile}: ctx ${ctx}${NUM_GPU:+, num_gpu $NUM_GPU})"
   echo ">> prompt: ${sys#"$root"/}"
   ollama create "$name" -f "$out"
 }
@@ -92,10 +97,10 @@ build_one() {
 case "${1:-list}" in
   list|-h|--help|help) list_variants ;;
   all)
-    profile="${2:-laptop}"
+    profile="${2:-small}"
     echo "$VARIANTS" | while IFS='|' read -r v _rest; do
       [[ -z "$v" ]] || build_one "$v" "$profile"
     done
     ;;
-  *) build_one "$1" "${2:-laptop}" ;;
+  *) build_one "$1" "${2:-small}" ;;
 esac

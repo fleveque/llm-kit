@@ -52,20 +52,60 @@ Adding a stack is one file: drop `prompts/python.md` in and add a line to
 | `coder` | Qwen3-Coder-30B-A3B | `UD-Q4_K_XL` | 17.7 GB |
 | `gemma` | Gemma 4 12B | `Q4_K_M` | 7.4 GB |
 
-Overrides: `QUANT=` `CTX=` `PORT=` `PROMPT=`.
+Overrides: `QUANT=` `CTX=` `PORT=` `PROMPT=` `NGL=` `CMOE=1`.
 
-**Pick by what is free, not by what is best.** The Vulkan heap is ~23.7 GB
-*shared with system RAM*, so weights + KV cache must fit in what is free at
-launch:
+**Pick by what is free, not by what is best.** Weights, KV cache and compute
+buffers all have to fit in free VRAM at launch, and the runners print what
+they found:
 
 ```bash
-llama-server --list-devices     # "(23720 MiB, N MiB free)"
+llama-server --list-devices     # "NAME (TOTAL MiB, FREE MiB free)"
 ```
 
-Measured: `qwen3.8` at `UD-Q3_K_XL` with only ~9 GB free (against 13.1 GB of
-weights) generates at **3.7 t/s** because layers spill to CPU. Full offload
-wants ~17 GB free. When the machine is busy, `gemma` at 7.4 GB is worth more
-than a bigger model that does not fit.
+Nothing here hardcodes an offload size. `-ngl` is left at llama.cpp's own
+`auto`, which sizes to the card it finds — pin it with `NGL=<n>` or force
+everything with `NGL=all` if you have a reason to. Hardcoding a number is
+precisely how tooling written on one machine breaks on the next.
+
+## Different machines
+
+The kit was written on a laptop with an Intel Arc iGPU whose ~23.7 GB Vulkan
+heap is *shared* with system RAM. A desktop with a discrete card is the
+opposite shape — little VRAM, lots of RAM — and wants different choices.
+
+**Shared-memory iGPU (laptop).** Everything competes for one pool, so a quant
+that fits beats a bigger one that spills. Measured: `qwen3.8` at
+`UD-Q3_K_XL` (13.1 GB of weights) against ~9 GB of free heap generates at
+**3.7 t/s**; full offload wants ~17 GB free. When the machine is busy,
+`gemma` at 7.4 GB is worth more than a larger model that does not fit.
+
+**Discrete GPU + plenty of RAM (desktop).** An 8–16 GB card cannot hold a
+16 GB model, but this is exactly where MoE shines. A Mixture-of-Experts model
+is mostly expert weights, yet only a couple of experts run per token — so put
+the experts in system RAM and keep attention on the GPU:
+
+```bash
+CMOE=1 llm-serve moe        # 35B MoE, experts in RAM, ~3B active per token
+CMOE=1 llm-chat coder       # same for the coding MoE
+```
+
+That is `--cpu-moe`, and it is usually far better than letting the offload
+split by layer, because you only pay RAM bandwidth for the experts that
+actually fire. The runners detect when it applies and say so:
+
+```
+>> GPU   : NVIDIA GeForce RTX 4060 (cuda, 7900 MiB free) · -ngl auto
+>> Note  : 16.6 GB of weights vs 7 GB free VRAM.
+>>         This is a MoE — CMOE=1 keeps the experts in system RAM ...
+```
+
+With lots of RAM you can also afford context: `CTX=65536`, or `llm-ollama
+<variant> large` for the Ollama path.
+
+**Untested on NVIDIA.** Everything above is derived from llama.cpp's own
+flags and the shape of the hardware, not measured on a CUDA card — the only
+machine this has run on has an Intel iGPU. Expect to tune, and correct this
+paragraph once it has actually run somewhere with a discrete GPU.
 
 **No Qwen3.8 MoE.** That generation's MoEs are Flash-Next — 72.5 GB at
 `UD-IQ1_S`, its most brutal 1-bit quant — and 2.4T-A95B. Neither is a laptop
@@ -132,11 +172,16 @@ named after the repo you are standing in — `quantic-27b` in Quantic,
 
 ```bash
 ollama pull qwen3.6:27b     # the base
-llm-ollama list             # variants and per-profile settings
-llm-ollama 27b              # -> <project>-27b, laptop profile
-llm-ollama 27b pc           # desktop profile
+llm-ollama list             # variants and context profiles
+llm-ollama 27b              # -> <project>-27b
+llm-ollama 27b large        # bigger context, for a 64 GB machine
 ollama run quantic-27b
 ```
+
+Profiles set the context window only. Offload is left to Ollama, which sizes
+it to whatever GPU it finds — the table used to carry hand-picked `num_gpu`
+layer counts "sized for 16 GB VRAM" on a machine nobody had measured, which
+is wrong on any other card and silently so. `NUM_GPU=<n>` pins it.
 
 Why bother, when llama.cpp is faster on an iGPU? Because of the one real
 asymmetry between the runtimes: **Ollama bakes the prompt into the model**, so

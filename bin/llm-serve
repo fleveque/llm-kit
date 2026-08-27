@@ -21,6 +21,7 @@ set -euo pipefail
 KIT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 source "$KIT/models.sh"
 source "$KIT/prompt.sh"
+source "$KIT/host.sh"
 
 MODEL="${1:-$DEFAULT_MODEL}"
 if [[ "${1:-}" == -* ]]; then MODEL="$DEFAULT_MODEL"; else shift || true; fi
@@ -31,14 +32,14 @@ SYS="$(resolve_prompt "$KIT")"
 
 echo ">> Model : ${REPO}:${QUANT}  (${NOTE})"
 echo ">> Serve : http://localhost:${PORT}/v1   (Ctrl-C to stop)"
-echo ">> GPU   : all layers offloaded (-ngl 99)"
+detect_gpu
+echo ">> GPU   : ${GPU_NAME} (${GPU_KIND}, ${VRAM_FREE_MB} MiB free) · -ngl ${NGL:-auto}${CMOE:+ --cpu-moe}"
+moe_advice "$IS_MOE" "$SIZE_GB"
 [[ -n "$SYS" ]] && echo ">> Prompt: NOT loaded server-side — point your client at $SYS"
 echo
 
-exec llama-server \
-  -hf "${REPO}:${QUANT}" \
-  -ngl 99 \
-  --port "${PORT}" \
-  -c "${CTX}" \
-  --jinja \
-  "$@"
+# See llm-chat for why -ngl is `auto` rather than a hardcoded number.
+ARGS=(-hf "${REPO}:${QUANT}" -ngl "${NGL:-auto}" --port "${PORT}" -c "${CTX}" --jinja)
+[[ -n "${CMOE:-}" ]] && ARGS+=(--cpu-moe)
+
+exec llama-server "${ARGS[@]}" "$@"
