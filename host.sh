@@ -2,9 +2,9 @@
 # What GPU are we on, and how much of it is free?
 #
 # The kit was written on a laptop with an Intel Arc iGPU, whose ~23.7 GB
-# Vulkan heap is shared with system RAM — there, offloading every layer is
-# always right. On a discrete card it is often wrong: an RTX 4060 has 8 GB
-# (Ti: 8 or 16) and forcing a 16 GB model onto it fails outright.
+# Vulkan heap is shared with system RAM. A discrete card is a different
+# shape: a 4070 Ti Super has 16 GB, all of it yours, but a 17.7 GB model
+# still will not fit and forcing it on would simply fail to load.
 #
 # So nothing here hardcodes an offload size. llama.cpp's own `-ngl auto`
 # does the sizing; this file exists to *report* what it is working with and
@@ -18,7 +18,7 @@ detect_gpu() {
   line="$(llama-server --list-devices 2>/dev/null | grep -m1 -E '^ *[A-Za-z]+[0-9]+:')" || true
   [[ -z "$line" ]] && return 0
 
-  # "  CUDA0: NVIDIA GeForce RTX 4060 (8188 MiB, 7900 MiB free)"
+  # "  CUDA0: NVIDIA GeForce RTX 4070 Ti SUPER (16376 MiB, 16100 MiB free)"
   if [[ "$line" =~ ^[[:space:]]*([A-Za-z]+)[0-9]+:[[:space:]]*(.+)[[:space:]]\(([0-9]+)[[:space:]]MiB,[[:space:]]*([0-9]+)[[:space:]]MiB[[:space:]]free\) ]]; then
     GPU_NAME="${BASH_REMATCH[2]}"
     VRAM_TOTAL_MB="${BASH_REMATCH[3]}"
@@ -38,8 +38,8 @@ detect_gpu() {
 # experts run per token. So when the weights do not fit in VRAM, moving the
 # EXPERTS to system RAM (--cpu-moe) and keeping attention on the GPU beats
 # splitting by layer: you pay RAM bandwidth only for the few experts that
-# actually fire. On a 64 GB desktop with an 8 GB card this is the difference
-# between a 35B MoE being unusable and being the best model you can run.
+# actually fire. On a 16 GB card with 64 GB behind it, this is what lets a
+# 35B MoE run well when its 16.6 GB of weights leave no room for KV cache.
 #
 # Prints advice on stderr; sets MOE_SUGGESTED=1 when it applies.
 moe_advice() {
