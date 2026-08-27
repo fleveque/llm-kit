@@ -12,11 +12,4 @@ for f in "$KIT"/bin/*; do
 done
 
 command -v llama-cli >/dev/null || echo "NOTE: llama-cli is not on PATH (Arch: pacman -S llama.cpp-vulkan)"
-
-cat <<'TXT'
-
-The older run-* scripts in ~/.local/bin are superseded but untouched — they
-are yours. When you are happy with llm-chat / llm-serve:
-
-  rm ~/.local/bin/run-gemma4* ~/.local/bin/run-qwen3*
-TXT
+command -v ollama    >/dev/null || echo "NOTE: ollama is not on PATH — only llm-ollama needs it"
