@@ -4,11 +4,16 @@ Run local models with llama.cpp from any repo, with a system prompt chosen by
 where you are standing.
 
 ```bash
-./install.sh          # symlinks llm-chat / llm-serve into ~/.local/bin
+./install.sh          # symlinks the three commands into ~/.local/bin
 llm-chat              # chat, prompt auto-detected from the current repo
 llm-serve             # OpenAI + Anthropic API on :8080 for opencode et al.
+llm-ollama 27b        # build an Ollama model carrying this repo's prompt
 llm-chat list         # models, sizes, overrides
 ```
+
+Requires [llama.cpp](https://github.com/ggml-org/llama.cpp) on PATH
+(`llama-cli`, `llama-server`); Arch: `pacman -S llama.cpp-vulkan`. `llm-ollama`
+additionally needs [Ollama](https://ollama.com).
 
 ## The idea
 
@@ -117,6 +122,33 @@ model — these harnesses send a large system prompt and many tool definitions,
 so loops are slower and tool calls go wrong more often. For agents, 32k
 context is the floor and 64k comfortable; the default sits at the floor
 because KV cache competes with weights for the same heap.
+
+## Ollama
+
+`llm-chat` and `llm-serve` drive llama.cpp. `llm-ollama` is the odd one out:
+it builds an Ollama model with the current project's prompt **baked in**,
+named after the repo you are standing in — `quantic-27b` in Quantic,
+`<app>-27b` in a Rails app.
+
+```bash
+ollama pull qwen3.6:27b     # the base
+llm-ollama list             # variants and per-profile settings
+llm-ollama 27b              # -> <project>-27b, laptop profile
+llm-ollama 27b pc           # desktop profile
+ollama run quantic-27b
+```
+
+Why bother, when llama.cpp is faster on an iGPU? Because of the one real
+asymmetry between the runtimes: **Ollama bakes the prompt into the model**, so
+every client that connects inherits it. llama.cpp's server cannot — `llama-cli`
+takes `-sysf`, but `llama-server` has no system-prompt flag at all, which is
+correct for a server whose clients each send their own system message. If you
+want the project context to follow the model everywhere, Ollama is the way.
+
+Ollama has no include directive, so the prompt must be inlined into a
+Modelfile. Generating it is what stops the copy-paste: the same prompt had
+been pasted into eight Modelfiles in one repo, two of them describing the
+wrong model entirely.
 
 ## Intel Vulkan
 
