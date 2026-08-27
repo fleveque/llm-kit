@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Serve a local model over an OpenAI-compatible API (and an Anthropic one) so
+# opencode, Aider, Continue, Cline or Zed can use it.
+#
+#   llm-serve                     # default model on :8080
+#   llm-serve coder               # a specific model
+#   PORT=9000 llm-serve gemma
+#   llm-serve qwen3.8 --reasoning-budget 0     # no thinking — do this for agents
+#
+# Endpoints once running:
+#   http://localhost:8080/v1/chat/completions   OpenAI-style  (opencode etc.)
+#   http://localhost:8080/v1/messages           Anthropic-style
+#
+# The system prompt is NOT loaded here, and cannot be: llama-server has no
+# system-prompt flag. That is correct for a server — every client sends its
+# own system message. Put the prompt in the client instead (opencode's
+# `instructions` key). `llm-chat` prints the path this project would use.
+
+set -euo pipefail
+
+KIT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+source "$KIT/models.sh"
+source "$KIT/prompt.sh"
+
+MODEL="${1:-$DEFAULT_MODEL}"
+if [[ "${1:-}" == -* ]]; then MODEL="$DEFAULT_MODEL"; else shift || true; fi
+resolve_model "$MODEL"
+
+PORT="${PORT:-8080}"
+SYS="$(resolve_prompt "$KIT")"
+
+echo ">> Model : ${REPO}:${QUANT}  (${NOTE})"
+echo ">> Serve : http://localhost:${PORT}/v1   (Ctrl-C to stop)"
+echo ">> GPU   : all layers offloaded (-ngl 99)"
+[[ -n "$SYS" ]] && echo ">> Prompt: NOT loaded server-side — point your client at $SYS"
+echo
+
+exec llama-server \
+  -hf "${REPO}:${QUANT}" \
+  -ngl 99 \
+  --port "${PORT}" \
+  -c "${CTX}" \
+  --jinja \
+  "$@"

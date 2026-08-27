@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Chat with a local model in the terminal, grounded in whatever project you
+# happen to be standing in.
+#
+#   llm-chat                      # default model, prompt auto-detected
+#   llm-chat gemma                # a specific model
+#   llm-chat list                 # models, overrides, sizes
+#   PROMPT=rails llm-chat         # force a stack prompt
+#   PROMPT=none llm-chat          # no system prompt
+#   QUANT=UD-Q4_K_M llm-chat qwen3.8
+#
+# One-shot instead of a session:
+#   llm-chat -st -p "Explain this Gemfile.lock conflict."
+#
+# Anything after the model name goes straight to llama-cli. Ctrl-C to quit.
+
+set -euo pipefail
+
+KIT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+source "$KIT/models.sh"
+source "$KIT/prompt.sh"
+
+MODEL="${1:-$DEFAULT_MODEL}"
+if [[ "${1:-}" == -* ]]; then MODEL="$DEFAULT_MODEL"; else shift || true; fi
+resolve_model "$MODEL"
+
+SYS="$(resolve_prompt "$KIT")"
+
+echo ">> Model : ${REPO}:${QUANT}  (${NOTE})"
+echo ">> Prompt: $(prompt_label "$SYS" "$KIT")"
+echo ">> GPU   : all layers offloaded (-ngl 99)"
+echo
+
+# Plain on purpose: -fa / -ub / --cache-reuse crash the Intel Vulkan driver.
+ARGS=(-hf "${REPO}:${QUANT}" -ngl 99 -c "${CTX}" --jinja -cnv)
+[[ -n "$SYS" ]] && ARGS+=(-sysf "$SYS")
+
+exec llama-cli "${ARGS[@]}" "$@"
