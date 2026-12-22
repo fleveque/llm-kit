@@ -40,6 +40,7 @@ echo
 # -ub and --cache-reuse crash the Intel Vulkan driver; left off deliberately.
 ARGS=(-hf "${REPO}:${QUANT}" -ngl "${NGL:-auto}" -c "${CTX}" --jinja -cnv)
 [[ -n "${CMOE:-}" ]] && ARGS+=(--cpu-moe)
+ARGS+=("${MODEL_ARGS[@]}")
 [[ -n "$SYS" ]] && ARGS+=(-sysf "$SYS")
 
 exec llama-cli "${ARGS[@]}" "$@"
