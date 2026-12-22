@@ -46,6 +46,7 @@ Adding a stack is one file: drop `prompts/python.md` in and add a line to
 
 | Name | Model | Default quant | Size |
 |---|---|---|---|
+| `qwen4` | Qwen4-35B-A3B (MoE, newest) | `UD-Q3_K_XL` | 19.4 GB + 11.5 GB on disk |
 | `qwen3.8` | Qwen3.8-27B (dense, flagship) | `UD-Q3_K_XL` | 13.1 GB |
 | `qwen3.6` | Qwen3.6-27B (dense) | `Q4_K_M` | 16.8 GB |
 | `moe` | Qwen3.6-35B-A3B (MoE) | `Q3_K_M` | 16.6 GB |
@@ -123,7 +124,26 @@ What still does not fit anywhere: the Qwen3.8 MoEs. Flash-Next is 72.5 GB at
 64 GB of RAM, before KV cache. `moe` points at the 3.6-era 35B-A3B on both
 machines for that reason.
 
-**Untested on NVIDIA.** The CUDA specifics above are derived from llama.cpp's
+**Measured on the desktop, through Ollama** (0.40.25, 32K context, 2026-12-22):
+
+| Model | Generation | Prompt | On GPU | Use it for |
+|---|---|---|---|---|
+| `qwen3.6:35b` | 77 t/s | 1505 t/s | 58% | realtime chat |
+| `qwen3-coder:30b` | 56 t/s | 1752 t/s | 98% | |
+| `qwen4:35b-a3b-q4_K_M` | 50 t/s | 1102 t/s | 48% | coding, agents, background work |
+| Qwen3.8-27B `UD-IQ3_S` | 35 t/s | 1661 t/s | 94% | |
+
+Qwen4 holds its speed at 64K (52 t/s). The coding pick rests on Qwen's own
+benchmarks and this speed, not on a coding test run here.
+
+**Qwen4 is two things in one download:** 35B of MoE weights and a 20B n-gram
+table that is only looked up. `llm-chat` and `llm-serve` pass the flags
+Unsloth documents for reading that table from disk (`MODEL_ARGS` in
+`models.sh`). It needs a llama.cpp from December 2026 or later, and **those
+flags have not been run here**: the desktop has no llama.cpp installed, and
+the numbers above are Ollama's.
+
+**llama.cpp is untested on NVIDIA.** The CUDA specifics above are derived from llama.cpp's
 flags and the shape of the hardware, not measured — the only machine this has
 run on has an Intel iGPU. The detection parses `--list-devices` output, which
 is the same shape on both backends, but expect to tune. Correct this section
@@ -131,7 +151,8 @@ once it has actually run on the desktop.
 
 **No Qwen3.8 MoE.** That generation's MoEs are Flash-Next — 72.5 GB at
 `UD-IQ1_S`, its most brutal 1-bit quant — and 2.4T-A95B. Neither is a laptop
-model, so `moe` still points at the 3.6-era 35B-A3B.
+model, so `moe` still points at the 3.6-era 35B-A3B, which is also the
+fastest thing here. The next MoE that fits is `qwen4`.
 
 ## Thinking models
 
@@ -193,12 +214,16 @@ named after the repo you are standing in — `quantic-27b` in Quantic,
 `<app>-27b` in a Rails app.
 
 ```bash
+llm-ollama qwen4 large      # -> <project>-qwen4, for coding on the desktop
 ollama pull qwen3.6:27b     # the base
 llm-ollama list             # variants and context profiles
 llm-ollama 27b              # -> <project>-27b
 llm-ollama 27b large        # bigger context, for a 64 GB machine
 ollama run quantic-27b
 ```
+
+`qwen4` keeps the sampling settings it was published with; the older variants
+get temperature 0.3 and top_p 0.9, as before.
 
 Profiles set the context window only. Offload is left to Ollama, which sizes
 it to whatever GPU it finds — the table used to carry hand-picked `num_gpu`

@@ -24,13 +24,18 @@ set -euo pipefail
 KIT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 source "$KIT/prompt.sh"
 
-# variant | ollama base tag           | ctx(small) | ctx(large)
+# variant | ollama base tag           | ctx(small) | ctx(large) | sampling
+#
+# sampling: empty sets temperature 0.3 and top_p 0.9, as these variants always
+# have; "base" keeps what the model was published with. Qwen4 thinks by
+# default and is tuned for temperature 1.
 #
 # No num_gpu column. It used to carry hand-picked layer counts "sized for
 # 16 GB VRAM" on a machine nobody had measured — numbers that are wrong on
 # any other card and silently so. Ollama sizes the offload itself when the
 # parameter is absent, which is right everywhere. Set NUM_GPU=<n> to pin it.
 VARIANTS="
+qwen4|qwen4:35b-a3b-q4_K_M|32768|65536|base
 27b|qwen3.6:27b|32768|65536
 moe|qwen3.6:35b|16384|65536
 coder|qwen3-coder-next:q4_K_M|32768|32768
@@ -40,7 +45,7 @@ coder-small|qwen2.5-coder:14b|32768|32768
 
 list_variants() {
   echo "Variants:"
-  echo "$VARIANTS" | while IFS='|' read -r v base cs cl; do
+  echo "$VARIANTS" | while IFS='|' read -r v base cs cl _; do
     [[ -z "$v" ]] && continue
     printf '  %-12s %-26s ctx: %s (small) / %s (large)\n' "$v" "$base" "$cs" "$cl"
   done
@@ -58,11 +63,11 @@ TXT
 }
 
 build_one() {
-  local variant="$1" profile="$2" line base ctx gpu name sys root
+  local variant="$1" profile="$2" line base ctx gpu name sys root sampling
   line="$(echo "$VARIANTS" | grep "^${variant}|" || true)"
   [[ -n "$line" ]] || { echo "Unknown variant '$variant'." >&2; list_variants >&2; exit 1; }
 
-  IFS='|' read -r _ base ctx_small ctx_large <<<"$line"
+  IFS='|' read -r _ base ctx_small ctx_large sampling <<<"$line"
   case "$profile" in
     large|pc)       ctx="$ctx_large"; profile="large" ;;
     small|laptop)   ctx="$ctx_small"; profile="small" ;;
@@ -83,8 +88,10 @@ build_one() {
     cat "$sys"
     echo '"""'
     echo
-    echo "PARAMETER temperature 0.3"
-    echo "PARAMETER top_p 0.9"
+    if [[ "$sampling" != "base" ]]; then
+      echo "PARAMETER temperature 0.3"
+      echo "PARAMETER top_p 0.9"
+    fi
     echo "PARAMETER num_ctx $ctx"
     [[ -n "${NUM_GPU:-}" ]] && echo "PARAMETER num_gpu $NUM_GPU"
   } > "$out"

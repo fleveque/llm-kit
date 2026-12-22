@@ -13,7 +13,18 @@
 DEFAULT_MODEL="qwen3.8"
 
 resolve_model() {
+  MODEL_ARGS=()   # flags one model needs and the others do not
   case "$1" in
+    qwen4)
+      REPO="unsloth/Qwen4-35B-A3B-GGUF"
+      QUANT="${QUANT:-UD-Q3_K_XL}"     # 30.9 GB: 19.4 weights + 11.5 n-gram table
+      CTX="${CTX:-32768}"
+      SIZE_GB="19.4"; IS_MOE=1         # the part that competes for VRAM
+      NOTE="35B MoE, ~3B active/token, newest — needs a llama.cpp from Dec 2026"
+      # The n-gram table is only looked up, never multiplied: read it from
+      # disk on demand instead of spending VRAM on it (Unsloth's guide).
+      MODEL_ARGS=(--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU)
+      ;;
     qwen3.8|qwen)
       REPO="unsloth/Qwen3.8-27B-GGUF"
       QUANT="${QUANT:-UD-Q3_K_XL}"     # 13.1 GB · UD-Q4_K_M 16.5 · UD-Q2_K_XL 9.8
@@ -60,6 +71,7 @@ list_models() {
   cat <<'TXT'
 Models (first argument; default: qwen3.8)
 
+  qwen4     35B MoE, newest — agents and coding       UD-Q3_K_XL  30.9 GB *
   qwen3.8   dense 27B, flagship — text/vision/video    UD-Q3_K_XL  13.1 GB
   qwen3.6   dense 27B, previous generation              Q4_K_M     16.8 GB
   moe       35B MoE, ~3B active/token                   Q3_K_M     16.6 GB *
@@ -75,6 +87,8 @@ Overrides:  QUANT=UD-Q4_K_M  CTX=16384  PORT=9000  PROMPT=rails|none|<file>
 Quant spelling differs by generation: Qwen3.6 repos publish plain `Q4_K_M`,
 Qwen3.8 repos publish Unsloth-dynamic `UD-` variants. The wrong spelling
 fails at download time, not at launch.
+
+qwen4 is 19.4 GB of weights plus an 11.5 GB n-gram table read from disk.
 
 No Qwen3.8 MoE: that generation's MoEs are Flash-Next (72.5 GB at UD-IQ1_S,
 its most brutal 1-bit quant) and 2.4T-A95B. Neither is a laptop model, so

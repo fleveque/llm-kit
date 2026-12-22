@@ -41,5 +41,6 @@ echo
 # See llm-chat for why -ngl is `auto` rather than a hardcoded number.
 ARGS=(-hf "${REPO}:${QUANT}" -ngl "${NGL:-auto}" --port "${PORT}" -c "${CTX}" --jinja)
 [[ -n "${CMOE:-}" ]] && ARGS+=(--cpu-moe)
+ARGS+=("${MODEL_ARGS[@]}")
 
 exec llama-server "${ARGS[@]}" "$@"
